@@ -13,6 +13,8 @@ assumptions once and then iterate on the person-specific numbers:
 """
 from __future__ import annotations
 
+import re
+
 import streamlit as st
 
 from parameters import (
@@ -42,6 +44,16 @@ def build_params() -> Params:
 
     st.sidebar.title(t("Assumptions"))
     st.sidebar.caption(t("Every number here is editable. Nothing is hidden."))
+
+    if st.sidebar.button(t("↺ Reset all inputs to defaults"), use_container_width=True,
+                         help=t("Clears every saved input and restores the model defaults. "
+                                "Use this if numbers look stale after an update.")):
+        # Preserve the language selection; wipe every other stored widget value so
+        # each control falls back to its dataclass-backed default on rerun.
+        keep = {k: v for k, v in st.session_state.items() if k == "lang"}
+        st.session_state.clear()
+        st.session_state.update(keep)
+        st.rerun()
 
     p = Params()
 
@@ -264,10 +276,13 @@ def build_params() -> Params:
             tag = t("/person") if c.per_person else t("shared")
             st.markdown(f"**{tcat(c.name)}**  \n`{tag}`")
             col1, col2 = st.columns(2)
+            # Key by category identity (not positional index) so persisted widget
+            # state follows the correct category when the list changes order/length.
+            ckey = re.sub(r"[^a-z0-9]+", "_", c.name.lower()).strip("_")
             amt = col1.number_input(t("Amount"), 0, 500_000, int(c.annual_today),
-                                    step=250, key=f"amt_{i}", label_visibility="collapsed")
+                                    step=250, key=f"amt_{ckey}", label_visibility="collapsed")
             inf = col2.number_input(t("Infl %"), -5.0, 20.0, float(c.inflation * 100),
-                                    step=0.25, key=f"inf_{i}", label_visibility="collapsed") / 100.0
+                                    step=0.25, key=f"inf_{ckey}", label_visibility="collapsed") / 100.0
             new_cats.append(SpendCategory(
                 c.name, amt, inf, c.phase_multipliers, c.retired_only, c.working_only,
                 c.per_person, c.flexible))

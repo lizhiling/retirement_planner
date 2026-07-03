@@ -48,6 +48,9 @@ _ZH = {
     "Assumptions": "假设参数",
     "Every number here is editable. Nothing is hidden.":
         "这里的每个数字都可以修改，没有任何隐藏假设。",
+    "↺ Reset all inputs to defaults": "↺ 将所有输入重置为默认值",
+    "Clears every saved input and restores the model defaults. Use this if numbers look stale after an update.":
+        "清除所有已保存的输入并恢复模型默认值。如果更新后数字看起来异常，请使用此功能。",
     "⚙️ System parameters": "⚙️ 系统参数",
     "Shared market, policy and simulation assumptions. Set these once — they don't depend on the specific person.":
         "共享的市场、政策与模拟假设。设置一次即可——它们不依赖于具体的人。",
