@@ -78,8 +78,9 @@ def simulate_deterministic(
         mortgage, p.hdb.mortgage_rate, p.hdb.mortgage_years_remaining
     )
     savings = p.balances.annual_savings
-    cpf_contrib = p.cpf.annual_contribution
+    cpf_contrib = p.cpf.annual_contribution(hh.household_size)
     hdb_sold = False
+    flex_factor = 1.0  # cumulative multiplier on flexible spending (guardrails)
 
     # Cumulative general-inflation deflator (to convert nominal -> today's $).
     cum_infl = 1.0
@@ -115,7 +116,7 @@ def simulate_deterministic(
         #     we also draw the balance down to fund it (annuity depletion view).
         cpf_life_income = 0.0
         if age >= p.cpf.payout_age:
-            base_monthly = p.cpf.monthly_payout_today
+            base_monthly = p.cpf.monthly_payout(hh.household_size)
             if p.cpf.inflate_payout_to_start:
                 years_to_start = max(p.cpf.payout_age - hh.current_age, 0)
                 base_monthly *= (1 + p.market.inflation) ** years_to_start
@@ -153,17 +154,43 @@ def simulate_deterministic(
             mortgage = 0.0
             hdb_sold = True
 
-        # --- 5. Spending (sum of active categories) ---
-        spend_total = 0.0
-        spend_breakdown: Dict[str, float] = {}
+        # --- 5. Spending (sum of active categories, with dynamic guardrails) ---
+        # Split into flexible (adjustable) and essential (never cut) components.
+        flex_base = 0.0
+        essential = 0.0
+        base_breakdown: Dict[str, float] = {}
         for cat in p.spend:
             if cat.retired_only and working:
                 continue
             if cat.working_only and retired:
                 continue
-            amt = cat.annual_today * (1 + cat.inflation) ** i * cat.multiplier_at(age)
-            spend_breakdown[cat.name] = amt
-            spend_total += amt
+            amt = (cat.effective_annual(hh.household_size)
+                   * (1 + cat.inflation) ** i * cat.multiplier_at(age))
+            base_breakdown[cat.name] = amt
+            if cat.flexible:
+                flex_base += amt
+            else:
+                essential += amt
+
+        # Dynamic guardrail: adjust flex_factor based on the withdrawal rate that
+        # WOULD result at the current factor. Only applies in retirement.
+        dyn = p.dynamic
+        if dyn.enabled and retired and beg_invest > 0:
+            provisional_spend = essential + flex_base * flex_factor
+            prov_need = provisional_spend + (mortgage * 0)  # mortgage handled below
+            # Approx withdrawal rate ignoring within-year income offset nuance.
+            prov_wr = max(provisional_spend - (cpf_life_income + net_rent), 0.0) / beg_invest
+            if prov_wr > dyn.upper_wr:
+                flex_factor = max(flex_factor * (1 - dyn.cut_step), dyn.min_factor)
+            elif prov_wr < dyn.lower_wr:
+                flex_factor = min(flex_factor * (1 + dyn.raise_step), dyn.max_factor)
+
+        applied_factor = flex_factor if (dyn.enabled and retired) else 1.0
+        spend_total = essential + flex_base * applied_factor
+        spend_breakdown = {
+            k: (v * applied_factor if any(c.name == k and c.flexible for c in p.spend) else v)
+            for k, v in base_breakdown.items()
+        }
 
         # Mortgage payment while loan outstanding (and not yet sold).
         mortgage_paid = 0.0
@@ -223,6 +250,9 @@ def simulate_deterministic(
             "new_savings": new_savings,
             "contribution": contribution,
             "withdrawal": withdrawal,
+            "flex_factor": applied_factor,
+            "flex_base": flex_base,
+            "flex_cut": flex_base * (1 - applied_factor),
             "cpf_beg": beg_cpf,
             "cpf_interest": cpf_interest,
             "cpf_contribution": cpf_contribution_this_year,
@@ -325,12 +355,13 @@ def simulate_monte_carlo(p: Params) -> MonteCarloResult:
         p.hdb.mortgage_years_remaining,
     )
     savings = p.balances.annual_savings
-    cpf_contrib = p.cpf.annual_contribution
+    cpf_contrib = p.cpf.annual_contribution(hh.household_size)
     hdb_sold = np.zeros(n_paths, dtype=bool)
     cum_infl = np.ones(n_paths)
+    flex_factor = np.ones(n_paths)  # per-path guardrail multiplier on flexible spend
 
     years_to_start = max(p.cpf.payout_age - hh.current_age, 0)
-    cpf_life_base_monthly = p.cpf.monthly_payout_today
+    cpf_life_base_monthly = p.cpf.monthly_payout(hh.household_size)
     if p.cpf.inflate_payout_to_start:
         cpf_life_base_monthly *= (1 + p.market.inflation) ** years_to_start
 
@@ -376,15 +407,33 @@ def simulate_monte_carlo(p: Params) -> MonteCarloResult:
             mortgage = np.where(not_yet, 0.0, mortgage)
             hdb_sold = hdb_sold | not_yet
 
-        # Spending
-        spend_total = np.zeros(n_paths)
+        # Spending (split flexible vs essential for dynamic guardrails)
+        flex_base = np.zeros(n_paths)
+        essential = np.zeros(n_paths)
         for cat in p.spend:
             if cat.retired_only and working:
                 continue
             if cat.working_only and retired:
                 continue
-            amt = cat.annual_today * (1 + cat.inflation) ** i * cat.multiplier_at(age)
-            spend_total = spend_total + amt
+            amt = (cat.effective_annual(hh.household_size)
+                   * (1 + cat.inflation) ** i * cat.multiplier_at(age))
+            if cat.flexible:
+                flex_base = flex_base + amt
+            else:
+                essential = essential + amt
+
+        dyn = p.dynamic
+        if dyn.enabled and retired:
+            safe_inv = np.where(invest > 0, invest, 1.0)
+            provisional_spend = essential + flex_base * flex_factor
+            prov_wr = np.maximum(provisional_spend - (cpf_life_income + net_rent), 0.0) / safe_inv
+            over = (prov_wr > dyn.upper_wr) & (invest > 0)
+            under = (prov_wr < dyn.lower_wr) & (invest > 0)
+            flex_factor = np.where(over, np.maximum(flex_factor * (1 - dyn.cut_step), dyn.min_factor), flex_factor)
+            flex_factor = np.where(under, np.minimum(flex_factor * (1 + dyn.raise_step), dyn.max_factor), flex_factor)
+            spend_total = essential + flex_base * flex_factor
+        else:
+            spend_total = essential + flex_base
 
         # Mortgage
         mortgage_paid = np.zeros(n_paths)
