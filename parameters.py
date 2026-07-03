@@ -43,12 +43,12 @@ class Household:
 @dataclass
 class Balances:
     # Liquid, investable assets (cash + investments) at current age.
-    investments_start: float = 1_100_000.0
+    investments_start: float = 1_000_000.0
     # CPF total across both spouses (OA + SA + MA) at current age.
     cpf_start: float = 500_000.0
     # Combined take-home household income used to fund savings before retirement.
     # (Only 'annual_savings' actually feeds the model; income is context.)
-    annual_savings: float = 90_000.0
+    annual_savings: float = 100_000.0
     # Savings growth per year while still working (career progression), nominal.
     savings_growth: float = 0.02
 

@@ -16,10 +16,10 @@ from __future__ import annotations
 import streamlit as st
 
 from parameters import (
-    Params, Household, Balances, Market, CPF, HDB, Tax, Objective, SimControl,
+    Params,
     default_spend_categories, SpendCategory, estimate_cpf_life_monthly,
     RETIREMENT_SUMS_2026, cpf_contribution_from_salary, project_cpf_ra_at_55,
-    Insurance, INSURANCE_TIERS, DEFAULT_INSURANCE_TIER,
+    INSURANCE_TIERS,
 )
 from i18n import t, tcat, LANGUAGES, set_lang, get_lang
 
@@ -53,29 +53,29 @@ def build_params() -> Params:
                          "once — they don't depend on the specific person."))
 
     with st.sidebar.expander(t("Investment & market")):
-        p.market.stochastic = st.checkbox(t("Monte Carlo (random returns)"), True)
-        p.market.expected_return = _pct("Expected return /yr", 0.06, "ret")
-        p.market.volatility = _pct("Volatility /yr", 0.12, "vol", minv=0.0)
-        p.market.inflation = _pct("General inflation /yr", 0.025, "infl")
-        p.market.inflation_vol = _pct("Inflation volatility", 0.01, "iv", minv=0.0)
-        p.market.safe_withdrawal_rate = _pct("Reference SWR", 0.035, "swr", minv=0.0)
+        p.market.stochastic = st.checkbox(t("Monte Carlo (random returns)"), p.market.stochastic)
+        p.market.expected_return = _pct("Expected return /yr", p.market.expected_return, "ret")
+        p.market.volatility = _pct("Volatility /yr", p.market.volatility, "vol", minv=0.0)
+        p.market.inflation = _pct("General inflation /yr", p.market.inflation, "infl")
+        p.market.inflation_vol = _pct("Inflation volatility", p.market.inflation_vol, "iv", minv=0.0)
+        p.market.safe_withdrawal_rate = _pct("Reference SWR", p.market.safe_withdrawal_rate, "swr", minv=0.0)
 
     with st.sidebar.expander(t("CPF policy rates")):
-        p.cpf.interest_rate = _pct("CPF blended interest /yr", 0.04, "cpf_i", minv=0.0)
-        p.cpf.contribution_growth = _pct("Contribution growth /yr", 0.00, "cpf_cg")
-        p.cpf.payout_age = st.slider(t("CPF LIFE start age"), 60, 75, 65)
-        p.cpf.payout_escalation = _pct("Payout escalation /yr", 0.0, "cpf_esc", minv=0.0)
+        p.cpf.interest_rate = _pct("CPF blended interest /yr", p.cpf.interest_rate, "cpf_i", minv=0.0)
+        p.cpf.contribution_growth = _pct("Contribution growth /yr", p.cpf.contribution_growth, "cpf_cg")
+        p.cpf.payout_age = st.slider(t("CPF LIFE start age"), 60, 75, p.cpf.payout_age)
+        p.cpf.payout_escalation = _pct("Payout escalation /yr", p.cpf.payout_escalation, "cpf_esc", minv=0.0)
         p.cpf.inflate_payout_to_start = st.checkbox(
-            t("Inflate payout to start age"), True,
+            t("Inflate payout to start age"), p.cpf.inflate_payout_to_start,
             help=t("If on, today's payout figure is grown by inflation until the start age."))
 
     with st.sidebar.expander(t("Tax")):
-        p.tax.effective_rate_on_net_rent = _pct("Effective tax on net rent", 0.07, "trent", minv=0.0)
-        p.tax.effective_rate_other_income = _pct("Effective tax on other income", 0.0, "toth", minv=0.0)
+        p.tax.effective_rate_on_net_rent = _pct("Effective tax on net rent", p.tax.effective_rate_on_net_rent, "trent", minv=0.0)
+        p.tax.effective_rate_other_income = _pct("Effective tax on other income", p.tax.effective_rate_other_income, "toth", minv=0.0)
 
     with st.sidebar.expander(t("Dynamic spending (guardrails)")):
         p.dynamic.enabled = st.checkbox(
-            t("Enable dynamic spending guardrails"), True,
+            t("Enable dynamic spending guardrails"), p.dynamic.enabled,
             help=t("Models a realistic retiree who trims flexible spending in bad "
                    "markets and restores it when markets recover — instead of rigidly "
                    "spending the same amount every year."))
@@ -84,28 +84,28 @@ def build_params() -> Params:
         essential_names = [tcat(c.name) for c in p.spend if not c.flexible]
         st.caption(t("Never cut (essential): ") + ", ".join(essential_names))
         p.dynamic.upper_wr = _pct("Cut spending when withdrawal rate exceeds",
-                                  0.055, "dyn_up", minv=1.0, maxv=15.0)
+                                  p.dynamic.upper_wr, "dyn_up", minv=1.0, maxv=15.0)
         p.dynamic.lower_wr = _pct("Restore spending when withdrawal rate below",
-                                  0.030, "dyn_lo", minv=0.0, maxv=10.0)
-        p.dynamic.cut_step = _pct("Cut size per trigger", 0.10, "dyn_cut", minv=1.0, maxv=50.0)
-        p.dynamic.min_factor = _pct("Floor: min flexible spending", 0.50, "dyn_min", minv=10.0, maxv=100.0)
+                                  p.dynamic.lower_wr, "dyn_lo", minv=0.0, maxv=10.0)
+        p.dynamic.cut_step = _pct("Cut size per trigger", p.dynamic.cut_step, "dyn_cut", minv=1.0, maxv=50.0)
+        p.dynamic.min_factor = _pct("Floor: min flexible spending", p.dynamic.min_factor, "dyn_min", minv=10.0, maxv=100.0)
         st.caption(t("Floor {p}% means flexible spending is never cut below that "
                      "share of your planned amount.").format(
             p=f"{p.dynamic.min_factor*100:.0f}"))
 
     with st.sidebar.expander(t("Die-With-Zero objective")):
-        p.objective.max_ruin_probability = _pct("Max acceptable ruin prob", 0.05, "ruin", minv=0.0, maxv=50.0)
+        p.objective.max_ruin_probability = _pct("Max acceptable ruin prob", p.objective.max_ruin_probability, "ruin", minv=0.0, maxv=50.0)
         p.objective.target_ending_real_low = st.number_input(
-            t("Target ending assets LOW (today's SGD)"), 0, 3_000_000, 200_000, step=25_000)
+            t("Target ending assets LOW (today's SGD)"), 0, 3_000_000, int(p.objective.target_ending_real_low), step=25_000)
         p.objective.target_ending_real_high = st.number_input(
-            t("Target ending assets HIGH (today's SGD)"), 0, 5_000_000, 500_000, step=25_000)
+            t("Target ending assets HIGH (today's SGD)"), 0, 5_000_000, int(p.objective.target_ending_real_high), step=25_000)
         p.objective.emergency_fund_today = st.number_input(
-            t("Emergency fund held aside (today's SGD)"), 0, 500_000, 60_000, step=10_000)
+            t("Emergency fund held aside (today's SGD)"), 0, 500_000, int(p.objective.emergency_fund_today), step=10_000)
 
     with st.sidebar.expander(t("Simulation controls")):
-        p.sim.n_paths = st.select_slider(t("Monte Carlo paths"), [500, 1000, 2000, 4000, 8000], 2000)
-        p.sim.seed = st.number_input(t("Random seed"), 0, 99999, 42)
-        p.sim.return_inflation_corr = st.slider(t("Return/inflation correlation"), -0.9, 0.9, -0.2, 0.1)
+        p.sim.n_paths = st.select_slider(t("Monte Carlo paths"), [500, 1000, 2000, 4000, 8000], p.sim.n_paths)
+        p.sim.seed = st.number_input(t("Random seed"), 0, 99999, p.sim.seed)
+        p.sim.return_inflation_corr = st.slider(t("Return/inflation correlation"), -0.9, 0.9, p.sim.return_inflation_corr, 0.1)
 
     # =====================================================================
     # PERSONAL PARAMETERS  (adjust per person / household)
@@ -118,43 +118,43 @@ def build_params() -> Params:
     with st.sidebar.expander(t("Household & timeline"), expanded=True):
         p.household.household_size = st.radio(
             t("Household size"), [1, 2],
-            index=1, horizontal=True,
+            index=[1, 2].index(p.household.household_size), horizontal=True,
             format_func=lambda n: (t("1 person") if n == 1 else t("2 people (couple)")),
             help=t("Per-person costs (living, healthcare, insurance, travel) scale "
                    "with this; shared costs (housing abroad, the HDB flat) do not."))
-        p.household.current_age = st.number_input(t("Current age (both spouses)"), 25, 60, 32)
-        p.household.retirement_age = st.slider(t("Retirement age"), 36, 60, 45)
-        p.household.end_age = st.slider(t("Plan until age"), 90, 110, 100)
+        p.household.current_age = st.number_input(t("Current age (both spouses)"), 25, 60, p.household.current_age)
+        p.household.retirement_age = st.slider(t("Retirement age"), 36, 60, p.household.retirement_age)
+        p.household.end_age = st.slider(t("Plan until age"), 90, 110, p.household.end_age)
         p.household.husband_age = p.household.current_age
         p.household.wife_age = p.household.current_age
 
     with st.sidebar.expander(t("Opening balances & savings")):
         p.balances.investments_start = st.number_input(
-            t("Cash + investments (SGD)"), 0, 20_000_000, 1_100_000, step=50_000)
+            t("Cash + investments (SGD)"), 0, 20_000_000, int(p.balances.investments_start), step=50_000)
         p.balances.cpf_start = st.number_input(
-            t("CPF total, both spouses (SGD)"), 0, 5_000_000, 500_000, step=25_000)
+            t("CPF total, both spouses (SGD)"), 0, 5_000_000, int(p.balances.cpf_start), step=25_000)
         p.balances.annual_savings = st.number_input(
-            t("Annual savings while working (SGD)"), 0, 500_000, 140_000, step=5_000)
-        p.balances.savings_growth = _pct("Savings growth /yr", 0.02, "sav_g")
+            t("Annual savings while working (SGD)"), 0, 500_000, int(p.balances.annual_savings), step=5_000)
+        p.balances.savings_growth = _pct("Savings growth /yr", p.balances.savings_growth, "sav_g")
 
     # HDB runs BEFORE CPF so the salary-based CPF calc can use the mortgage inputs.
     with st.sidebar.expander(t("HDB property")):
-        p.hdb.value_start = st.number_input(t("Current flat value (SGD)"), 0, 3_000_000, 650_000, step=25_000)
-        p.hdb.appreciation = _pct("Appreciation /yr", 0.02, "hdb_app")
-        p.hdb.mortgage_balance_start = st.number_input(t("Mortgage balance (SGD)"), 0, 2_000_000, 400_000, step=10_000)
-        p.hdb.mortgage_rate = _pct("Mortgage rate /yr", 0.026, "mrate", minv=0.0)
-        p.hdb.mortgage_years_remaining = st.slider(t("Mortgage years left"), 0, 30, 20)
-        p.hdb.monthly_rent_today = st.number_input(t("Monthly rent today (SGD)"), 0, 20_000, 3_600, step=100)
-        p.hdb.rent_inflation = _pct("Rent inflation /yr", 0.02, "rinf")
-        p.hdb.vacancy_rate = _pct("Vacancy rate", 0.06, "vac", minv=0.0)
-        p.hdb.maintenance_pct_of_rent = _pct("Maintenance (% of rent)", 0.12, "maint", minv=0.0)
-        p.hdb.fixed_annual_costs_today = st.number_input(t("Fixed annual costs (SGD)"), 0, 20_000, 1_800, step=100)
-        p.hdb.property_tax_pct_of_rent = _pct("Property tax (% of rent)", 0.10, "ptax", minv=0.0)
-        p.hdb.rent_only_after_retirement = st.checkbox(t("Rent only after retirement"), True)
+        p.hdb.value_start = st.number_input(t("Current flat value (SGD)"), 0, 3_000_000, int(p.hdb.value_start), step=25_000)
+        p.hdb.appreciation = _pct("Appreciation /yr", p.hdb.appreciation, "hdb_app")
+        p.hdb.mortgage_balance_start = st.number_input(t("Mortgage balance (SGD)"), 0, 2_000_000, int(p.hdb.mortgage_balance_start), step=10_000)
+        p.hdb.mortgage_rate = _pct("Mortgage rate /yr", p.hdb.mortgage_rate, "mrate", minv=0.0)
+        p.hdb.mortgage_years_remaining = st.slider(t("Mortgage years left"), 0, 30, p.hdb.mortgage_years_remaining)
+        p.hdb.monthly_rent_today = st.number_input(t("Monthly rent today (SGD)"), 0, 20_000, int(p.hdb.monthly_rent_today), step=100)
+        p.hdb.rent_inflation = _pct("Rent inflation /yr", p.hdb.rent_inflation, "rinf")
+        p.hdb.vacancy_rate = _pct("Vacancy rate", p.hdb.vacancy_rate, "vac", minv=0.0)
+        p.hdb.maintenance_pct_of_rent = _pct("Maintenance (% of rent)", p.hdb.maintenance_pct_of_rent, "maint", minv=0.0)
+        p.hdb.fixed_annual_costs_today = st.number_input(t("Fixed annual costs (SGD)"), 0, 20_000, int(p.hdb.fixed_annual_costs_today), step=100)
+        p.hdb.property_tax_pct_of_rent = _pct("Property tax (% of rent)", p.hdb.property_tax_pct_of_rent, "ptax", minv=0.0)
+        p.hdb.rent_only_after_retirement = st.checkbox(t("Rent only after retirement"), p.hdb.rent_only_after_retirement)
         colA, colB = st.columns(2)
-        p.hdb.sell = colA.checkbox(t("Sell HDB?"), False)
-        p.hdb.sell_age = colB.slider(t("Sell age"), 60, 100, 70)
-        p.hdb.selling_cost_pct = _pct("Selling cost %", 0.02, "sell_c", minv=0.0)
+        p.hdb.sell = colA.checkbox(t("Sell HDB?"), p.hdb.sell)
+        p.hdb.sell_age = colB.slider(t("Sell age"), 60, 100, p.hdb.sell_age)
+        p.hdb.selling_cost_pct = _pct("Selling cost %", p.hdb.selling_cost_pct, "sell_c", minv=0.0)
 
     with st.sidebar.expander(t("CPF (salary & savings)")):
         st.caption(t("All CPF inputs are PER PERSON. The model multiplies by household size."))
@@ -205,7 +205,7 @@ def build_params() -> Params:
                 ra=f"S${ra55:,.0f}", pay=f"S${pay:,.0f}"))
         else:
             p.cpf.annual_contribution_per_person = st.number_input(
-                t("Net CPF contribution /yr, per person (SGD)"), 0, 100_000, 20_000, step=1_000,
+                t("Net CPF contribution /yr, per person (SGD)"), 0, 100_000, int(p.cpf.annual_contribution_per_person), step=1_000,
                 help=t("2026: max mandatory CPF is ~S$37,740 per person (37% up to the "
                        "S$102k annual salary ceiling), less any CPF (OA) used for the mortgage."))
             use_est = st.checkbox(
@@ -226,7 +226,7 @@ def build_params() -> Params:
             else:
                 p.cpf.monthly_payout_per_person = st.number_input(
                     t("CPF LIFE monthly payout, per person (today's SGD)"),
-                    0, 10_000, 1_800, step=100,
+                    0, 10_000, int(p.cpf.monthly_payout_per_person), step=100,
                     help=t("2026 CPF LIFE Standard, per person from 65: BRS ~S$950, "
                            "FRS ~S$1,780, ERS ~S$3,440. Default assumes ~FRS."))
 
