@@ -246,14 +246,15 @@ def _custom_mc(p: Params, drawdown_age: int | None = None, drawdown_factor: floa
     mort_payment = _annual_mortgage_payment(
         p.hdb.mortgage_balance_start, p.hdb.mortgage_rate, p.hdb.mortgage_years_remaining)
     savings = p.balances.annual_savings
-    cpf_contrib = p.cpf.annual_contribution
+    cpf_contrib = p.cpf.annual_contribution(hh.household_size)
     hdb_sold = np.zeros(n_paths, dtype=bool)
     cum_infl = np.ones(n_paths)
     ruined_any = np.zeros(n_paths, dtype=bool)
     ending_real = np.zeros(n_paths)
+    flex_factor = np.ones(n_paths)
 
     years_to_start = max(p.cpf.payout_age - hh.current_age, 0)
-    cpf_life_base = p.cpf.monthly_payout_today
+    cpf_life_base = p.cpf.monthly_payout(hh.household_size)
     if p.cpf.inflate_payout_to_start:
         cpf_life_base *= (1 + p.market.inflation) ** years_to_start
 
@@ -290,13 +291,32 @@ def _custom_mc(p: Params, drawdown_age: int | None = None, drawdown_factor: floa
             mortgage = np.where(not_yet, 0.0, mortgage)
             hdb_sold = hdb_sold | not_yet
 
-        spend_total = np.zeros(n_paths)
+        flex_base = np.zeros(n_paths)
+        essential = np.zeros(n_paths)
         for cat in p.spend:
             if cat.retired_only and working:
                 continue
             if cat.working_only and retired:
                 continue
-            spend_total = spend_total + cat.annual_today * (1 + cat.inflation) ** i * cat.multiplier_at(age)
+            amt = (cat.effective_annual(p.household.household_size)
+                   * (1 + cat.inflation) ** i * cat.multiplier_at(age))
+            if cat.flexible:
+                flex_base = flex_base + amt
+            else:
+                essential = essential + amt
+
+        dyn = p.dynamic
+        if dyn.enabled and retired:
+            safe_inv = np.where(invest > 0, invest, 1.0)
+            prov = essential + flex_base * flex_factor
+            prov_wr = np.maximum(prov - (cpf_life + net_rent), 0.0) / safe_inv
+            over = (prov_wr > dyn.upper_wr) & (invest > 0)
+            under = (prov_wr < dyn.lower_wr) & (invest > 0)
+            flex_factor = np.where(over, np.maximum(flex_factor * (1 - dyn.cut_step), dyn.min_factor), flex_factor)
+            flex_factor = np.where(under, np.minimum(flex_factor * (1 + dyn.raise_step), dyn.max_factor), flex_factor)
+            spend_total = essential + flex_base * flex_factor
+        else:
+            spend_total = essential + flex_base
 
         if shock_age is not None and age == shock_age:
             spend_total = spend_total + shock_amount_today * cum_infl
@@ -355,7 +375,7 @@ def die_with_zero_optimize(p: Params, max_iter: int = 45) -> Dict:
           low end of the target band (the "die with zero, but safely" point).
     The binding constraint (whichever is tighter) determines the plan.
     """
-    flexible_keywords = ["travel", "japan", "daily", "housing", "major", "electronics", "lifestyle"]
+    flexible_keywords = ["travel", "japan", "housing", "major", "electronics", "lifestyle"]
 
     def scaled_params(s: float) -> Params:
         q = _clone(p)
@@ -433,19 +453,24 @@ def die_with_zero_optimize(p: Params, max_iter: int = 45) -> Dict:
                 continue
             if c.working_only and retired:
                 continue
-            total += c.annual_today * c.multiplier_at(age)
+            total += c.effective_annual(q.household.household_size) * c.multiplier_at(age)
         return total
 
     r_age = p.household.retirement_age
     before_cpf_age = max(r_age, (r_age + p.cpf.payout_age) // 2)
     after_cpf_age = min(p.cpf.payout_age + 5, p.household.end_age)
 
+    # Travel / discretionary sub-figures are computed at the same age as the
+    # "before CPF LIFE" total (the go-go retirement phase) so they are
+    # age-consistent with the headline spend figures. q already has the optimal
+    # scale applied to flexible categories, so we don't multiply by s again.
+    hh_size = p.household.household_size
     travel_today = sum(
-        c.annual_today * s for c in q.spend
+        c.effective_annual(hh_size) * c.multiplier_at(before_cpf_age) for c in q.spend
         if any(k in c.name.lower() for k in ["travel", "japan"])
     )
     discretionary_today = sum(
-        c.annual_today * s for c in q.spend
+        c.effective_annual(hh_size) * c.multiplier_at(before_cpf_age) for c in q.spend
         if any(k in c.name.lower() for k in flexible_keywords)
     )
 
